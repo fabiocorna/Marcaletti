@@ -9,7 +9,7 @@ import math
 from dataclasses import dataclass
 
 import pymupdf
-from PySide6.QtCore import QRectF, QSize, Qt, Signal
+from PySide6.QtCore import QPointF, QRectF, QSize, Qt, Signal
 from PySide6.QtGui import QColor, QImage, QPainter, QPageLayout, QPen, QPixmap, QTransform
 from PySide6.QtPrintSupport import QPageSetupDialog, QPrinter, QPrinterInfo
 from PySide6.QtWidgets import (QButtonGroup, QCheckBox, QComboBox, QDialog, QDoubleSpinBox, QFormLayout,
@@ -19,7 +19,8 @@ from PySide6.QtWidgets import (QButtonGroup, QCheckBox, QComboBox, QDialog, QDou
 
 from .document import PdfDocument, parse_page_ranges
 
-FIT, ACTUAL, SHRINK, CUSTOM = "fit", "actual", "shrink", "custom"
+FIT, ACTUAL, SHRINK, CUSTOM, POSTER = "fit", "actual", "shrink", "custom", "poster"
+MM = 72 / 25.4
 PDF_FILE_TARGET = "Salva come file PDF"
 ALL, CURRENT, SELECTED, RANGE = "all", "current", "selected", "range"
 
@@ -38,6 +39,35 @@ class PrintOptions:
     duplex: str = "none"       # none, long, short
     copies: int = 1
     collate: bool = True
+    poster_scale: float = 100.0   # scala della tavola nella stampa a poster
+    overlap_mm: float = 10.0      # sovrapposizione tra fogli vicini, per incollarli
+    cut_marks: bool = True
+    labels: bool = True
+
+
+@dataclass
+class Tile:
+    row: int
+    col: int
+    label: str
+    src: pymupdf.Rect     # parte della pagina (coordinate della pagina mostrata)
+    dst: tuple            # (x, y, larghezza, altezza) sul foglio, in punti
+    last_col: bool
+    last_row: bool
+    overlap_x: float = 0.0  # sovrapposizione effettiva con il foglio a destra / sotto (punti)
+    overlap_y: float = 0.0
+    rotated: bool = False   # tavola girata di 90° per usare meno fogli
+    page_h: float = 0.0     # altezza della pagina originale (per tornare alle sue coordinate)
+    sheet: tuple = (0, 0, 0, 0)               # area stampabile del foglio
+    grid: pymupdf.Rect = None                 # foglio intero riportato sulla tavola (anteprima)
+
+    def page_clip(self) -> pymupdf.Rect:
+        """Parte da disegnare nelle coordinate della pagina (tenendo conto della rotazione)."""
+        if not self.rotated:
+            return self.src
+        # Rotazione oraria di 90°: (x, y) → (H - y, x); all'inverso x = v, y = H - u
+        u0, v0, u1, v1 = self.src
+        return pymupdf.Rect(v0, self.page_h - u1, v1, self.page_h - u0)
 
 
 # --------------------------------------------------------------- calcoli puri
@@ -74,6 +104,70 @@ def placement(page_w: float, page_h: float, paper_w: float, paper_h: float, prin
     return rotate, ax + (aw - w) / 2, ay + (ah - h) / 2, w, h, s
 
 
+def poster_tiles(page_w: float, page_h: float, printable: tuple, scale: float = 100.0,
+                 overlap_mm: float = 10.0, auto_rotate: bool = False) -> tuple[int, int, list[Tile]]:
+    """Divide la pagina (alla scala indicata) in fogli: ritorna (colonne, righe, fogli).
+    I fogli vicini si sovrappongono di ``overlap_mm`` per poterli rifilare e incollare.
+    Con ``auto_rotate`` la tavola viene girata di 90° se così servono meno fogli."""
+    straight = _poster_grid(page_w, page_h, printable, scale, overlap_mm)
+    if auto_rotate and abs(page_w - page_h) > 1:
+        turned = _poster_grid(page_h, page_w, printable, scale, overlap_mm)
+        if len(turned[2]) < len(straight[2]):
+            for t in turned[2]:
+                t.rotated, t.page_h = True, page_h
+            return turned
+    return straight
+
+
+def _poster_grid(page_w: float, page_h: float, printable: tuple, scale: float,
+                 overlap_mm: float) -> tuple[int, int, list[Tile]]:
+    """Griglia di fogli con sovrapposizione fissa e tavola centrata (come il «poster» di Acrobat):
+    ogni foglio mostra una parte diversa, i fogli esterni hanno margini bianchi."""
+    ax, ay, aw, ah = printable
+    s = scale / 100.0
+    big_w, big_h = page_w * s, page_h * s
+    ov = max(0.0, min(overlap_mm * MM, min(aw, ah) * 0.4))
+    ov_min = min(ov, max(3 * MM, ov / 2))
+
+    def axis(size: float, tile: float) -> tuple[int, float]:
+        """Numero di fogli e sovrapposizione effettiva lungo un asse."""
+        if size <= tile + 0.5:
+            return 1, 0.0
+        n = math.ceil((size - ov) / (tile - ov) - 1e-6)
+        # Se riducendo la sovrapposizione (fino a metà, minimo 3 mm) basta un foglio in meno, lo si risparmia
+        if n > 2 and (n - 1) * tile - (n - 2) * ov_min >= size - 0.5:
+            return n - 1, min(ov, ((n - 1) * tile - size) / (n - 2))
+        return n, ov
+
+    cols, ov_x = axis(big_w, aw)
+    rows, ov_y = axis(big_h, ah)
+    off_x = ((cols * aw - (cols - 1) * ov_x) - big_w) / 2   # margine per centrare la tavola
+    off_y = ((rows * ah - (rows - 1) * ov_y) - big_h) / 2
+    tiles = []
+    for r in range(rows):
+        for c in range(cols):
+            gx, gy = c * (aw - ov_x) - off_x, r * (ah - ov_y) - off_y   # foglio sulla tavola ingrandita
+            x0, y0 = max(0.0, gx), max(0.0, gy)
+            x1, y1 = min(big_w, gx + aw), min(big_h, gy + ah)
+            src = pymupdf.Rect(x0 / s, y0 / s, x1 / s, y1 / s)
+            dst = (ax + (x0 - gx), ay + (y0 - gy), x1 - x0, y1 - y0)
+            label = (chr(65 + r) if r < 26 else f"R{r + 1}") + str(c + 1)
+            t = Tile(r, c, label, src, dst, c == cols - 1, r == rows - 1, ov_x, ov_y)
+            t.sheet = (ax, ay, aw, ah)
+            t.grid = pymupdf.Rect(gx / s, gy / s, (gx + aw) / s, (gy + ah) / s)
+            tiles.append(t)
+    return cols, rows, tiles
+
+
+def count_sheets(doc: PdfDocument, pages: list[int], printer_geometry: tuple, opts: PrintOptions) -> int:
+    """Fogli per copia (considerando i poster)."""
+    if opts.sizing != POSTER:
+        return len(pages)
+    _w, _h, printable = printer_geometry
+    return sum(len(poster_tiles(doc.page(i).rect.width, doc.page(i).rect.height, printable,
+                                opts.poster_scale, opts.overlap_mm, opts.auto_rotate)[2]) for i in pages)
+
+
 def sheets_needed(n_pages: int, copies: int, duplex: bool) -> int:
     per_copy = math.ceil(n_pages / 2) if duplex else n_pages
     return per_copy * copies
@@ -91,6 +185,42 @@ def render_page(page: pymupdf.Page, dpi: float, grayscale: bool, annotations: bo
         dpi *= (MAX_RENDER_PIXELS / pixels) ** 0.5
     pix = page.get_pixmap(dpi=max(1, int(round(dpi))), colorspace=cs, annots=annotations, alpha=False)
     return pixmap_to_qimage(pix)
+
+
+def render_clip(page: pymupdf.Page, clip: pymupdf.Rect, dpi: float, grayscale: bool, annotations: bool) -> QImage:
+    from .viewer import pixmap_to_qimage
+    cs = pymupdf.csGRAY if grayscale else pymupdf.csRGB
+    pixels = (clip.width * dpi / 72) * (clip.height * dpi / 72)
+    if pixels > MAX_RENDER_PIXELS:
+        dpi *= (MAX_RENDER_PIXELS / pixels) ** 0.5
+    pix = page.get_pixmap(dpi=max(1, int(round(dpi))), clip=clip, colorspace=cs, annots=annotations, alpha=False)
+    return pixmap_to_qimage(pix)
+
+
+def _draw_tile_marks(painter: QPainter, tile: Tile, total: tuple[int, int], page_no: int, k: float,
+                     opts: PrintOptions) -> None:
+    """Segni di taglio (dove inizia il foglio successivo) e sigla del foglio."""
+    from PySide6.QtGui import QFont
+    x, y, w, h = tile.sheet
+    if opts.cut_marks:
+        painter.setPen(QPen(QColor(120, 120, 120), max(1.0, 0.4 * k), Qt.DashLine))
+        # Dove inizia il foglio successivo: si rifila qui e si incolla il resto sotto il vicino
+        if not tile.last_col and tile.overlap_x > 0:
+            cx = (x + w - tile.overlap_x) * k
+            painter.drawLine(QPointF(cx, y * k), QPointF(cx, (y + h) * k))
+        if not tile.last_row and tile.overlap_y > 0:
+            cy = (y + h - tile.overlap_y) * k
+            painter.drawLine(QPointF(x * k, cy), QPointF((x + w) * k, cy))
+    if opts.labels:
+        cols, rows = total
+        font = QFont("Arial")
+        font.setPixelSize(max(6, int(7 * k)))
+        painter.setFont(font)
+        text = f" {tile.label}  ·  {rows}×{cols} fogli  ·  pagina {page_no + 1} "
+        box = QRectF(x * k + 2 * k, (y + h) * k - 11 * k, len(text) * 4.2 * k, 9 * k)
+        painter.fillRect(box, QColor(255, 255, 255, 220))
+        painter.setPen(QColor(90, 90, 90))
+        painter.drawText(box, Qt.AlignVCenter | Qt.AlignLeft, text)
 
 
 def paper_geometry(printer: QPrinter) -> tuple[float, float, tuple]:
@@ -130,6 +260,29 @@ def print_pages(doc: PdfDocument, pages: list[int], printer: QPrinter, opts: Pri
     done = 0
     aborted = False
     try:
+        if opts.sizing == POSTER:
+            jobs = []
+            for i in pages:
+                page = doc.page(i)
+                cols, rows, tiles = poster_tiles(page.rect.width, page.rect.height, printable,
+                                                 opts.poster_scale, opts.overlap_mm, opts.auto_rotate)
+                jobs += [(i, t, (cols, rows)) for t in tiles]
+            s = opts.poster_scale / 100.0
+            dpi = max(72.0, min(base_dpi * s, 600.0))
+            for n, (i, tile, total) in enumerate(jobs):
+                if progress is not None and not progress(n, len(jobs)):
+                    aborted = True
+                    break
+                if n:
+                    printer.newPage()
+                img = render_clip(doc.page(i), tile.page_clip(), dpi, opts.grayscale, opts.annotations)
+                if tile.rotated:
+                    img = img.transformed(QTransform().rotate(90))
+                x, y, w, h = tile.dst
+                painter.drawImage(QRectF(x * px_per_pt, y * px_per_pt, w * px_per_pt, h * px_per_pt), img)
+                _draw_tile_marks(painter, tile, total, i, px_per_pt, opts)
+                done += 1
+            pages = []  # già stampate come poster
         for n, i in enumerate(pages):
             if progress is not None and not progress(n, len(pages)):
                 aborted = True
@@ -175,12 +328,21 @@ class SheetPreview(QWidget):
         self._paper = (paper_w, paper_h, printable)
         self._page_img = page_img
         self._place = place
+        self._poster = None
+        self.update()
+
+    def set_poster(self, page_img, page_rect: pymupdf.Rect, tiles: list, highlight: int | None = None) -> None:
+        """Vista d'insieme della tavola con la griglia dei fogli in cui verrà divisa."""
+        self._poster = (page_img, page_rect, tiles, highlight)
         self.update()
 
     def sizeHint(self) -> QSize:
         return QSize(420, 560)
 
     def paintEvent(self, _e) -> None:
+        if getattr(self, "_poster", None):
+            self._paint_poster()
+            return
         p = QPainter(self)
         p.setRenderHint(QPainter.SmoothPixmapTransform)
         p.fillRect(self.rect(), QColor("#e9ebee"))
@@ -201,6 +363,41 @@ class SheetPreview(QWidget):
             p.restore()
             p.setPen(QPen(QColor("#8a8f98"), 0.8))
             p.drawRect(target.intersected(QRectF(ox, oy, pw * k, ph * k)))
+        p.end()
+
+
+    def _paint_poster(self) -> None:
+        from PySide6.QtGui import QFont
+        img, rect, tiles, hl = self._poster
+        p = QPainter(self)
+        p.setRenderHint(QPainter.SmoothPixmapTransform)
+        p.fillRect(self.rect(), QColor("#e9ebee"))
+        # Ingombro complessivo: tavola più eventuali parti di fogli che sporgono
+        ext = pymupdf.Rect(rect)
+        for t in tiles:
+            if t.grid is not None:
+                ext |= t.grid
+        k = min((self.width() - 30) / ext.width, (self.height() - 30) / ext.height)
+        ox = (self.width() - ext.width * k) / 2 - ext.x0 * k
+        oy = (self.height() - ext.height * k) / 2 - ext.y0 * k
+        page = QRectF(ox, oy, rect.width * k, rect.height * k)
+        p.fillRect(page.translated(4, 4), QColor(0, 0, 0, 50))
+        p.fillRect(page, Qt.white)
+        if img is not None:
+            p.drawImage(page, img)
+        font = QFont("Arial")
+        font.setPixelSize(13)
+        font.setBold(True)
+        p.setFont(font)
+        for n, t in enumerate(tiles):
+            g = t.grid if t.grid is not None else t.src
+            r = QRectF(ox + g.x0 * k, oy + g.y0 * k, g.width * k, g.height * k)
+            if n == hl:
+                p.fillRect(r, QColor(0, 120, 215, 45))
+            p.setPen(QPen(QColor(0, 120, 215), 1.6 if n == hl else 1.0, Qt.DashLine))
+            p.drawRect(r)
+            p.setPen(QColor(0, 90, 180))
+            p.drawText(r.adjusted(4, 2, 0, 0), Qt.AlignLeft | Qt.AlignTop, t.label)
         p.end()
 
 
@@ -305,6 +502,28 @@ class PrintDialog(QDialog):
         self.auto_rotate = QCheckBox("Ruota automaticamente in base al foglio")
         self.auto_rotate.setChecked(True)
         grid.addWidget(self.auto_rotate, 4, 0, 1, 2)
+        self.s_poster = QRadioButton("Poster: dividi le tavole grandi su più fogli")
+        self.s_poster.setToolTip("Per stampare per esempio un A1 su più fogli A4 o A3 da rifilare e incollare")
+        self.sizing_group.addButton(self.s_poster)
+        grid.addWidget(self.s_poster, 5, 0, 1, 2)
+        prow = QHBoxLayout()
+        self.poster_scale = QDoubleSpinBox(minimum=10, maximum=1000, value=100, suffix=" %", decimals=0)
+        self.poster_scale.setToolTip("100% = dimensioni reali della tavola")
+        self.overlap = QDoubleSpinBox(minimum=0, maximum=50, value=10, suffix=" mm", decimals=0)
+        self.overlap.setToolTip("Sovrapposizione tra fogli vicini, per rifilare e incollare")
+        prow.addWidget(QLabel("Scala"))
+        prow.addWidget(self.poster_scale)
+        prow.addWidget(QLabel("Sovrapposizione"))
+        prow.addWidget(self.overlap)
+        grid.addLayout(prow, 6, 0, 1, 2)
+        mrow = QHBoxLayout()
+        self.cut_marks = QCheckBox("Linee di taglio")
+        self.cut_marks.setChecked(True)
+        self.labels = QCheckBox("Sigle dei fogli (A1, A2, B1…)")
+        self.labels.setChecked(True)
+        mrow.addWidget(self.cut_marks)
+        mrow.addWidget(self.labels)
+        grid.addLayout(mrow, 7, 0, 1, 2)
         self.s_fit.setChecked(True)
         left.addWidget(g)
 
@@ -362,8 +581,10 @@ class PrintDialog(QDialog):
         # Nei gruppi di pulsanti si aggiorna solo per quello che si attiva (non anche per quello che si spegne)
         for group in (self.pages_group, self.sizing_group):
             group.buttonToggled.connect(lambda _b, checked: checked and self._refresh())
-        for w_ in (self.reverse, self.auto_rotate, self.gray, self.annots):
+        for w_ in (self.reverse, self.auto_rotate, self.gray, self.annots, self.cut_marks, self.labels):
             w_.toggled.connect(self._refresh)
+        self.poster_scale.valueChanged.connect(lambda _v: self._select_or_refresh(self.s_poster))
+        self.overlap.valueChanged.connect(lambda _v: self._select_or_refresh(self.s_poster))
         for w_ in (self.subset, self.duplex):
             w_.currentIndexChanged.connect(self._refresh)
         self.copies.valueChanged.connect(self._refresh)
@@ -383,12 +604,14 @@ class PrintDialog(QDialog):
         mode = (ALL if self.r_all.isChecked() else CURRENT if self.r_current.isChecked()
                 else SELECTED if self.r_selected.isChecked() else RANGE)
         sizing = (FIT if self.s_fit.isChecked() else ACTUAL if self.s_actual.isChecked()
-                  else SHRINK if self.s_shrink.isChecked() else CUSTOM)
+                  else SHRINK if self.s_shrink.isChecked() else POSTER if self.s_poster.isChecked() else CUSTOM)
         return PrintOptions(pages_mode=mode, ranges=self.range_edit.text(), subset=self.subset.currentData(),
                             reverse=self.reverse.isChecked(), sizing=sizing, scale=self.scale.value(),
                             auto_rotate=self.auto_rotate.isChecked(), grayscale=self.gray.isChecked(),
                             annotations=self.annots.isChecked(), duplex=self.duplex.currentData(),
-                            copies=self.copies.value(), collate=self.collate.isChecked())
+                            copies=self.copies.value(), collate=self.collate.isChecked(),
+                            poster_scale=self.poster_scale.value(), overlap_mm=self.overlap.value(),
+                            cut_marks=self.cut_marks.isChecked(), labels=self.labels.isChecked())
 
     def _printer_changed(self) -> None:
         name = self.printer_combo.currentText()
@@ -440,8 +663,16 @@ class PrintDialog(QDialog):
         self.print_btn.setEnabled(n > 0 and self.printer is not None)
         self.print_btn.setText("Salva PDF…" if self._to_file() else "Stampa")
         self._preview_index = min(self._preview_index, max(0, n - 1))
-        sheets = sheets_needed(n, opts.copies, opts.duplex != "none")
-        if n:
+        poster = opts.sizing == POSTER
+        for w_ in (self.poster_scale, self.overlap, self.cut_marks, self.labels):
+            w_.setEnabled(poster)
+        per_copy = count_sheets(self.doc, self._pages, paper_geometry(self.printer), opts) if n else 0
+        sheets = sheets_needed(per_copy, opts.copies, opts.duplex != "none")
+        if n and poster:
+            self.summary.setText(f"<b>{n}</b> pagine divise in <b>{per_copy}</b> fogli"
+                                 + (f" × {opts.copies} copie" if opts.copies > 1 else "")
+                                 + f": in tutto <b>{sheets}</b> fogli.")
+        elif n:
             self.summary.setText(f"Verranno stampate <b>{n}</b> pagine"
                                  + (f" × {opts.copies} copie" if opts.copies > 1 else "")
                                  + f" su <b>{sheets}</b> fogli"
@@ -482,6 +713,17 @@ class PrintDialog(QDialog):
         key = (i, opts.grayscale, opts.annotations)
         if key not in self._img_cache:
             self._img_cache[key] = render_page(page, 60, opts.grayscale, opts.annotations)
+        if opts.sizing == POSTER:
+            cols, rows, tiles = poster_tiles(page.rect.width, page.rect.height, printable,
+                                             opts.poster_scale, opts.overlap_mm, opts.auto_rotate)
+            img, rect = self._img_cache[key], page.rect
+            if tiles and tiles[0].rotated:  # anteprima della tavola girata come verrà stampata
+                img = img.transformed(QTransform().rotate(90))
+                rect = pymupdf.Rect(0, 0, page.rect.height, page.rect.width)
+            self.preview.set_poster(img, rect, tiles)
+            self.nav_label.setText(f"Pagina {i + 1} del documento: {rows} × {cols} = {len(tiles)} fogli "
+                                   f"(scala {opts.poster_scale:.0f}%)")
+            return
         place = placement(page.rect.width, page.rect.height, paper_w, paper_h, printable,
                           opts.sizing, opts.scale, opts.auto_rotate)
         self.preview.set_sheet(paper_w, paper_h, printable, self._img_cache[key], place)
@@ -502,12 +744,13 @@ class PrintDialog(QDialog):
                 return
             self.printer.setOutputFileName(out)
         configure_printer(self.printer, opts, self.doc.title)
-        progress = QProgressDialog("Stampa in corso…", "Annulla", 0, len(self._pages), self)
+        total = count_sheets(self.doc, self._pages, paper_geometry(self.printer), opts)
+        progress = QProgressDialog("Stampa in corso…", "Annulla", 0, total, self)
         progress.setWindowModality(Qt.WindowModal)
 
         def step(n, total):
             progress.setValue(n)
-            progress.setLabelText(f"Invio della pagina {n + 1} di {total} alla stampante…")
+            progress.setLabelText(f"Invio del foglio {n + 1} di {total} alla stampante…")
             return not progress.wasCanceled()
         try:
             done = print_pages(self.doc, self._pages, self.printer, opts, step)

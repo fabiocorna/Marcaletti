@@ -16,7 +16,8 @@ Lettore ed editor PDF per Windows, in stile Adobe Acrobat. Scritto in Python con
 - Apre anche immagini, XPS, EPUB (convertiti in PDF); trascinamento dei file sulla finestra
 - Documenti protetti da password, file recenti
 - Stampa con anteprima del foglio: scelta pagine (intervalli, pari/dispari, miniature selezionate),
-  adatta/dimensioni reali/scala, rotazione automatica, fronte-retro, copie, bianco e nero
+  adatta/dimensioni reali/scala, rotazione automatica, fronte-retro, copie, bianco e nero;
+  stampa a poster delle tavole grandi su più fogli (sovrapposizione, linee di taglio, sigle)
 
 **Modifica del testo esistente**
 - Strumento *Modifica testo*: clic su un paragrafo e si scrive direttamente sulla pagina, come in Word;
@@ -74,6 +75,7 @@ Lettore ed editor PDF per Windows, in stile Adobe Acrobat. Scritto in Python con
 - Ruota, elimina, duplica, inserisci pagina vuota o pagine da altro PDF/immagini
 - Riordina trascinando le miniature (selezione multipla con Ctrl/Maiusc)
 - Estrai pagine, dividi il documento, unisci più file
+- Ritaglia pagine: margini in mm o rimozione automatica dei bordi bianchi, su più pagine, con anteprima
 
 **Creazione ed esportazione**
 - Nuovo PDF vuoto (A4, A3, A5, Lettera…), PDF da immagini, unione di file

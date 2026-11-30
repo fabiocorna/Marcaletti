@@ -378,6 +378,73 @@ class PdfDocument:
         p = self.doc[index]
         p.set_cropbox(p.mediabox if rect is None else rect & p.mediabox)
 
+    def content_bbox(self, index: int) -> pymupdf.Rect | None:
+        """Riquadro che contiene tutto il contenuto visibile (testo, disegni, immagini, commenti),
+        nelle coordinate della pagina come viene mostrata. None se la pagina è vuota."""
+        page = self.doc[index]
+        box = pymupdf.Rect()
+        for b in page.get_text("blocks"):
+            if b[4].strip():
+                box |= pymupdf.Rect(b[:4])
+        for d in page.get_drawings():
+            r = pymupdf.Rect(d["rect"])
+            # Sfondi bianchi a tutta pagina (frequenti nei PDF da CAD) non sono «contenuto»
+            if d.get("fill") and min(d["fill"]) >= 0.98 and not d.get("color") and \
+                    r.width * r.height > 0.9 * page.mediabox.width * page.mediabox.height:
+                continue
+            box |= r
+        for img in page.get_image_info():
+            box |= pymupdf.Rect(img["bbox"])
+        for a in page.annots() or []:
+            box |= a.rect
+        if box.is_empty:
+            return None
+        vis = (box * page.rotation_matrix) & page.rect
+        return None if vis.is_empty else vis
+
+    def crop_pages(self, indices, margins_mm: tuple[float, float, float, float] | None = None,
+                   auto: bool = False, padding_mm: float = 3.0) -> int:
+        """Ritaglia le pagine. ``margins_mm`` = (sopra, destra, sotto, sinistra) da togliere, riferiti
+        alla pagina come viene mostrata; con ``auto`` toglie i bordi bianchi lasciando ``padding_mm``.
+        Il ritaglio nasconde ciò che sta fuori (come in Acrobat). Ritorna le pagine ritagliate."""
+        k = 72 / 25.4
+        targets = []
+        for i in indices:
+            page = self.doc[i]
+            vis = pymupdf.Rect(page.rect)
+            if auto:
+                box = self.content_bbox(i)
+                if box is None:
+                    continue
+                pad = padding_mm * k
+                vis = (box + (-pad, -pad, pad, pad)) & page.rect
+            else:
+                top, right, bottom, left = (m * k for m in margins_mm)
+                vis = pymupdf.Rect(vis.x0 + left, vis.y0 + top, vis.x1 - right, vis.y1 - bottom)
+            if vis.is_empty or vis.width < 20 or vis.height < 20:
+                raise ValueError(f"Il ritaglio lascerebbe vuota la pagina {i + 1}: riduci i margini")
+            targets.append((i, vis))
+        if not targets:
+            return 0
+        self.checkpoint()
+        for i, vis in targets:
+            page = self.doc[i]
+            # Coordinate non ruotate, rispetto all'area visibile attuale
+            new = vis * page.derotation_matrix
+            cb = page.cropbox
+            page.set_cropbox(pymupdf.Rect(cb.x0 + new.x0, cb.y0 + new.y0, cb.x0 + new.x1, cb.y0 + new.y1)
+                             & page.mediabox)
+        return len(targets)
+
+    def uncrop_pages(self, indices) -> int:
+        changed = [i for i in indices if self.doc[i].cropbox != self.doc[i].mediabox]
+        if not changed:
+            return 0
+        self.checkpoint()
+        for i in changed:
+            self.doc[i].set_cropbox(self.doc[i].mediabox)
+        return len(changed)
+
     # ---------------------------------------------------------------- annotazioni
     def add_text_markup(self, index: int, rect: pymupdf.Rect, kind: str = "highlight",
                         color: tuple[float, float, float] | None = None) -> bool:

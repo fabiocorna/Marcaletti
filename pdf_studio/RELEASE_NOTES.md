@@ -1,12 +1,17 @@
-## CRN PDF Studio 1.6.1
+## CRN PDF Studio 1.7.0
 
 Lettore ed editor PDF per Windows.
 
 ### Download
-- **CRNPDFStudio-Setup-1.6.1.exe** — installer (consigliato): menu Start, icona sul desktop, associazione facoltativa di `.pdf` e `.p7m`.
-- **CRNPDFStudio-portabile-1.6.1.zip** — versione da scompattare e avviare con `CRNPDFStudio.exe`, senza installazione.
+- **CRNPDFStudio-Setup-1.7.0.exe** — installer (consigliato): menu Start, icona sul desktop, associazione facoltativa di `.pdf` e `.p7m`.
+- **CRNPDFStudio-portabile-1.7.0.zip** — versione da scompattare e avviare con `CRNPDFStudio.exe`, senza installazione.
 
 Al primo avvio Windows può mostrare «Windows ha protetto il PC» (programma senza firma digitale): *Ulteriori informazioni → Esegui comunque*.
+
+### Novità della 1.7
+- **Ritaglia pagine** (Pagine → Ritaglia pagine…, Ctrl+Maiusc+T): margini da togliere in millimetri oppure **rimozione automatica dei bordi bianchi**, su una pagina, tutte, un intervallo o le pagine selezionate, con anteprima. Lo strumento *Ritaglia* a trascinamento apre la stessa finestra con i margini del riquadro disegnato. *Annulla ritaglio* ripristina le pagine originali.
+- **Stampa a poster**: nella finestra di stampa, *Poster: dividi le tavole grandi su più fogli* — per esempio un A1 su 9 fogli A4 — con scala, sovrapposizione per incollare, linee di taglio e sigle dei fogli (A1, A2, B1…). L'anteprima mostra la griglia dei fogli sulla tavola; la tavola viene girata da sola se così servono meno fogli.
+- Pulsante **Anteprima di stampa** nella barra degli strumenti.
 
 ### Correzioni della 1.6.1 — modifica del testo
 - **La formattazione resta quella del PDF**: modificando un paragrafo, grassetti, corsivi, colori e dimensioni di ogni parola vengono mantenuti; il testo nuovo prende lo stile delle parole vicine (come in Word). Anche l'editor sulla pagina mostra già la formattazione originale.

@@ -47,7 +47,7 @@ TOOLS = [
     (V.SIGNATURE, "Firma", "✒", "Clicca o trascina per apporre una firma", "S"),
     (V.WHITEOUT, "Bianchetto", "▯", "Copri un'area con il bianco", None),
     (V.REDACT, "Oscura", "■", "Rimuovi definitivamente il contenuto sotto il riquadro", None),
-    (V.CROP, "Ritaglia", "⛶", "Trascina per ritagliare la pagina", None),
+    (V.CROP, "Ritaglia", "⛶", "Trascina un riquadro: si apre «Ritaglia pagine» per applicarlo a una o più pagine", None),
     (V.ERASER, "Gomma", "⌫", "Clicca su un commento o disegno per eliminarlo", None),
 ]
 
@@ -262,7 +262,8 @@ class MainWindow(QMainWindow):
                                       "Esporta i disegni vettoriali in DXF per AutoCAD e altri CAD")
         self.a_print = self._act("S&tampa…", self.print_document, QKeySequence.Print, glyph_icon("🖶"),
                                  "Stampa con anteprima del foglio e scelta delle pagine")
-        self.a_print_preview = self._act("Anteprima di s&tampa…", self.print_document, "Ctrl+Shift+P")
+        self.a_print_preview = self._act("Anteprima di s&tampa…", self.print_document, "Ctrl+Shift+P",
+                                         glyph_icon("🔍"), "Anteprima di stampa: come uscirà ogni foglio")
         self.a_props = self._act("&Proprietà…", self.properties, "Ctrl+D")
         self.a_security = self._act("Proteggi con &password…", self.security, None, glyph_icon("🔒"))
         self.a_pdfa = self._act("Salva come PDF/&A…", self.save_pdfa, None, glyph_icon("Ⓐ"),
@@ -317,7 +318,10 @@ class MainWindow(QMainWindow):
         self.a_extract = self._act("Estrai pagine…", self.extract_pages, None, glyph_icon("⇱"),
                                    "Salva le pagine selezionate in un nuovo PDF")
         self.a_split = self._act("Dividi documento…", self.split_document, None, glyph_icon("✂"))
-        self.a_uncrop = self._act("Annulla ritaglio pagina", self.uncrop)
+        self.a_crop_pages = self._act("Ritaglia pagine…", self.crop_pages, "Ctrl+Shift+T", glyph_icon("⛶"),
+                                      "Togli margini o bordi bianchi da una o più pagine")
+        self.a_uncrop = self._act("Annulla ritaglio", self.uncrop, None, None,
+                                  "Ripristina le dimensioni originali delle pagine selezionate")
 
         self.a_watermark = self._act("Filigrana…", self.watermark)
         self.a_pagenums = self._act("Numeri di pagina…", self.page_numbers)
@@ -402,6 +406,7 @@ class MainWindow(QMainWindow):
         m = mb.addMenu("&Pagine")
         for a in (self.a_rot_l, self.a_rot_r, None, self.a_ins_blank, self.a_ins_file, self.a_dup, None,
                   self.a_move_up, self.a_move_down, None, self.a_del_page, self.a_extract, self.a_split,
+                  None, self.a_crop_pages,
                   self.a_uncrop):
             m.addSeparator() if a is None else m.addAction(a)
 
@@ -425,7 +430,8 @@ class MainWindow(QMainWindow):
         tb.setObjectName("main")
         tb.setIconSize(QSize(22, 22))
         self.addToolBar(tb)
-        for a in (self.a_new, self.a_open, self.a_save, self.a_print, None, self.a_undo, self.a_redo, None,
+        for a in (self.a_new, self.a_open, self.a_save, self.a_print, self.a_print_preview, None, self.a_undo,
+                  self.a_redo, None,
                   self.a_prev, self.a_next):
             tb.addSeparator() if a is None else tb.addAction(a)
         self.page_spin = QSpinBox()
@@ -539,6 +545,7 @@ class MainWindow(QMainWindow):
                   self.a_rot_r, self.a_del_page, self.a_ins_blank, self.a_ins_file, self.a_dup, self.a_extract,
                   self.a_split, self.a_watermark, self.a_pagenums, self.a_flatten, self.a_ocr, self.a_move_up,
                   self.a_move_down, self.a_prev, self.a_next, self.a_copy_page_text, self.a_uncrop,
+                  self.a_crop_pages,
                   self.a_pdfa, self.a_replace, self.a_export_dxf, self.a_select_all,
                   *self.tool_actions.values()):
             a.setEnabled(has)
@@ -1340,11 +1347,34 @@ class MainWindow(QMainWindow):
             QMessageBox.information(self, "Dividi", f"Creati {len(paths)} file in:\n{folder}")
             QDesktopServices.openUrl(QUrl.fromLocalFile(folder))
 
+    def crop_pages(self, margins_mm=None) -> None:
+        self._commit_edits()
+        d = self._require_doc()
+        if not d:
+            return
+        from .crop_dialog import CropDialog
+        t = self.tab()
+        dlg = CropDialog(d, t.view.current_page, t.thumbs.selected_pages(), margins_mm, self)
+        if not dlg.exec():
+            return
+        try:
+            if dlg.auto:
+                n = d.crop_pages(dlg.pages(), auto=True, padding_mm=dlg.padding.value())
+            else:
+                n = d.crop_pages(dlg.pages(), margins_mm=dlg.margins())
+        except ValueError as exc:
+            self._error("Ritaglia pagine", exc)
+            return
+        self._changed()
+        self.statusBar().showMessage(f"Ritagliate {n} pagine (Pagine → Annulla ritaglio per ripristinare)", 6000)
+
     def uncrop(self) -> None:
         d = self._require_doc()
         if d:
-            d.crop_page(self.tab().view.current_page, None)
+            n = d.uncrop_pages(self._selected())
             self._changed()
+            self.statusBar().showMessage(f"Ripristinate {n} pagine alle dimensioni originali" if n
+                                         else "Le pagine selezionate non sono ritagliate", 5000)
 
     # ================================================================= strumenti
     def watermark(self) -> None:
@@ -1548,8 +1578,14 @@ class MainWindow(QMainWindow):
                     changed = False
             elif tool == V.CROP:
                 if data.width > 20 and data.height > 20:
-                    d.crop_page(page, data)
-                    self._changed()
+                    # Il riquadro disegnato diventa margini: si può applicare anche ad altre pagine
+                    pg = d.page(page)
+                    vis = pymupdf.Rect(data) * pg.rotation_matrix
+                    r = pg.rect
+                    mm = 25.4 / 72
+                    self.crop_pages(margins_mm=(max(0, vis.y0 - r.y0) * mm, max(0, r.x1 - vis.x1) * mm,
+                                                max(0, r.y1 - vis.y1) * mm, max(0, vis.x0 - r.x0) * mm))
+                    self.set_tool(V.HAND)
                     return
                 changed = False
             elif tool == V.ERASER:
