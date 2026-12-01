@@ -565,7 +565,10 @@ class MainWindow(QMainWindow):
             star = "*" if d.modified else ""
             idx = self.tabs.indexOf(t)
             self.tabs.setTabText(idx, star + d.title)
-            self.tabs.setTabToolTip(idx, d.path or "Non salvato")
+            tip = d.path or "Non salvato"
+            if d.signers:
+                tip += "\nFirmato digitalmente da " + ", ".join(sg.name for sg in d.signers)
+            self.tabs.setTabToolTip(idx, tip)
             self.setWindowTitle(f"{star}{d.title} — CRN PDF Studio")
             page = d.page(min(t.view.current_page, d.page_count - 1))
             w_mm, h_mm = page.rect.width * 25.4 / 72, page.rect.height * 25.4 / 72
@@ -689,7 +692,12 @@ class MainWindow(QMainWindow):
                   self.a_del_page):
             t.thumbs.addAction(a)
         t.thumbs.setVisible(self.a_thumbs.isChecked())
-        i = self.tabs.addTab(t, d.title)
+        from .icons import document_icon
+        # Documento firmato (.p7m): icona con il sigillo verde, come in Esplora risorse
+        i = self.tabs.addTab(t, document_icon("p7m" if d.signers else "pdf"), d.title)
+        if d.signers:
+            self.tabs.setTabToolTip(i, "Documento firmato digitalmente da "
+                                    + ", ".join(sg.name for sg in d.signers))
         self.tabs.setCurrentIndex(i)
         t.view.setFocus()
         self._apply_tool_style(t.view)
@@ -990,8 +998,9 @@ class MainWindow(QMainWindow):
         recent = self.settings.value("recent") or []
         if isinstance(recent, str):
             recent = [recent]
+        from .icons import document_icon, kind_for_path
         for p in recent:
-            a = self.recent_menu.addAction(p)
+            a = self.recent_menu.addAction(document_icon(kind_for_path(p)), p)
             a.triggered.connect(lambda checked=False, path=p: self.open_file(path))
         self.recent_menu.setEnabled(bool(recent))
 

@@ -52,6 +52,14 @@ jobs:
         run: |
           powershell -NoProfile -ExecutionPolicy Bypass -File tools\install_printer.ps1
           Get-Printer -Name "CRN PDF" | Format-List Name,DriverName,PortName
+          # Icone dei file: PDF e documenti firmati .p7m hanno tipi e icone distinti
+          foreach ($t in @("PDFStudio.Document", "CRNPDFStudio.Firmato")) {
+            $icon = (Get-ItemProperty "Registry::HKEY_CLASSES_ROOT\$t\DefaultIcon")."(default)"
+            Write-Output "$t -> $icon"
+            if (-not (Test-Path $icon)) { throw "Icona mancante per $t" }
+          }
+          $p7m = (Get-ItemProperty "Registry::HKEY_CLASSES_ROOT\.p7m\OpenWithProgids").PSObject.Properties.Name
+          if ($p7m -notcontains "CRNPDFStudio.Firmato") { throw ".p7m non associato al tipo firmato" }
           "Prova di stampa CRN PDF Studio" | Out-Printer -Name "CRN PDF"
           $port = Join-Path $env:ProgramData "CRN PDF Studio\spool\stampa.pdf"
           for ($i = 0; $i -lt 60 -and -not (Test-Path $port); $i++) { Start-Sleep -Seconds 1 }

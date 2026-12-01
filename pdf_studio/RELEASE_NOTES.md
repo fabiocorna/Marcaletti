@@ -1,12 +1,15 @@
-## CRN PDF Studio 1.7.0
+## CRN PDF Studio 1.7.1
 
 Lettore ed editor PDF per Windows.
 
 ### Download
-- **CRNPDFStudio-Setup-1.7.0.exe** — installer (consigliato): menu Start, icona sul desktop, associazione facoltativa di `.pdf` e `.p7m`.
-- **CRNPDFStudio-portabile-1.7.0.zip** — versione da scompattare e avviare con `CRNPDFStudio.exe`, senza installazione.
+- **CRNPDFStudio-Setup-1.7.1.exe** — installer (consigliato): menu Start, icona sul desktop, associazione facoltativa di `.pdf` e `.p7m`.
+- **CRNPDFStudio-portabile-1.7.1.zip** — versione da scompattare e avviare con `CRNPDFStudio.exe`, senza installazione.
 
 Al primo avvio Windows può mostrare «Windows ha protetto il PC» (programma senza firma digitale): *Ulteriori informazioni → Esegui comunque*.
+
+### Novità della 1.7.1
+- **I file firmati (.p7m) hanno un'icona propria** in Esplora risorse: documento con fascia blu «P7M» e sigillo verde con segno di spunta, diverso dal PDF normale (fascia rossa «PDF»). La stessa icona compare nelle schede e tra i file recenti del programma.
 
 ### Novità della 1.7
 - **Ritaglia pagine** (Pagine → Ritaglia pagine…, Ctrl+Maiusc+T): margini da togliere in millimetri oppure **rimozione automatica dei bordi bianchi**, su una pagina, tutte, un intervallo o le pagine selezionate, con anteprima. Lo strumento *Ritaglia* a trascinamento apre la stessa finestra con i margini del riquadro disegnato. *Annulla ritaglio* ripristina le pagine originali.

@@ -2,7 +2,7 @@
 ; Prima eseguire build_windows.bat, poi compilare questo file con Inno Setup 6.
 
 #define AppName "CRN PDF Studio"
-#define AppVersion "1.7.0"
+#define AppVersion "1.7.1"
 #define AppExe "CRNPDFStudio.exe"
 
 [Setup]
@@ -48,6 +48,9 @@ Type: files; Name: "{userdesktop}\PDF Studio.lnk"
 [Files]
 Source: "dist\CRNPDFStudio\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 Source: "tools\*.ps1"; DestDir: "{app}\tools"; Flags: ignoreversion
+; Icone dei file in Esplora risorse: PDF normale e documento firmato (.p7m)
+Source: "assets\pdf_doc.ico"; DestDir: "{app}\icons"; Flags: ignoreversion
+Source: "assets\p7m_doc.ico"; DestDir: "{app}\icons"; Flags: ignoreversion
 
 [Icons]
 Name: "{group}\{#AppName}"; Filename: "{app}\{#AppExe}"
@@ -57,12 +60,17 @@ Name: "{autodesktop}\{#AppName}"; Filename: "{app}\{#AppExe}"; Tasks: desktopico
 [Registry]
 ; Voce "Apri con" e associazione facoltativa dei .pdf
 Root: HKA; Subkey: "Software\Classes\PDFStudio.Document"; ValueType: string; ValueName: ""; ValueData: "Documento PDF"; Flags: uninsdeletekey
-Root: HKA; Subkey: "Software\Classes\PDFStudio.Document\DefaultIcon"; ValueType: string; ValueName: ""; ValueData: "{app}\{#AppExe},0"
+Root: HKA; Subkey: "Software\Classes\PDFStudio.Document\DefaultIcon"; ValueType: string; ValueName: ""; ValueData: "{app}\icons\pdf_doc.ico"
 Root: HKA; Subkey: "Software\Classes\PDFStudio.Document\shell\open\command"; ValueType: string; ValueName: ""; ValueData: """{app}\{#AppExe}"" ""%1"""
 Root: HKA; Subkey: "Software\Classes\.pdf\OpenWithProgids"; ValueType: string; ValueName: "PDFStudio.Document"; ValueData: ""; Flags: uninsdeletevalue
 Root: HKA; Subkey: "Software\Classes\.pdf"; ValueType: string; ValueName: ""; ValueData: "PDFStudio.Document"; Tasks: assocpdf; Flags: uninsdeletevalue
-Root: HKA; Subkey: "Software\Classes\.p7m\OpenWithProgids"; ValueType: string; ValueName: "PDFStudio.Document"; ValueData: ""; Flags: uninsdeletevalue
-Root: HKA; Subkey: "Software\Classes\.p7m"; ValueType: string; ValueName: ""; ValueData: "PDFStudio.Document"; Tasks: assocp7m; Flags: uninsdeletevalue
+; I file firmati hanno un tipo a sé, con la propria icona (sigillo verde)
+Root: HKA; Subkey: "Software\Classes\CRNPDFStudio.Firmato"; ValueType: string; ValueName: ""; ValueData: "Documento firmato digitalmente (P7M)"; Flags: uninsdeletekey
+Root: HKA; Subkey: "Software\Classes\CRNPDFStudio.Firmato\DefaultIcon"; ValueType: string; ValueName: ""; ValueData: "{app}\icons\p7m_doc.ico"
+Root: HKA; Subkey: "Software\Classes\CRNPDFStudio.Firmato\shell\open\command"; ValueType: string; ValueName: ""; ValueData: """{app}\{#AppExe}"" ""%1"""
+Root: HKA; Subkey: "Software\Classes\.p7m\OpenWithProgids"; ValueType: string; ValueName: "CRNPDFStudio.Firmato"; ValueData: ""; Flags: uninsdeletevalue
+Root: HKA; Subkey: "Software\Classes\.p7m\OpenWithProgids"; ValueType: none; ValueName: "PDFStudio.Document"; Flags: deletevalue
+Root: HKA; Subkey: "Software\Classes\.p7m"; ValueType: string; ValueName: ""; ValueData: "CRNPDFStudio.Firmato"; Tasks: assocp7m; Flags: uninsdeletevalue
 
 Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: string; ValueName: "CRN PDF Studio"; ValueData: """{app}\{#AppExe}"" --background"; Tasks: startup; Flags: uninsdeletevalue
 
