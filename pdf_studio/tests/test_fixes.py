@@ -132,3 +132,39 @@ def test_find_replace_case_mismatch_is_not_a_change():
     assert d.find_replace("Roma", "Milano", match_case=True) == 0
     assert not d.modified and not d.can_undo
     assert d.find_replace("Roma", "Milano", match_case=False) == 1
+
+
+def test_closing_to_tray_closes_documents(app, tmp_path, monkeypatch):
+    """Chiudendo la finestra il programma resta per la stampante, ma senza i documenti di prima."""
+    from PySide6.QtWidgets import QMessageBox
+    from pdfstudio.mainwindow import MainWindow
+    paths = []
+    for n in ("uno", "due", "tre"):
+        d = pymupdf.open()
+        d.new_page().insert_text((72, 72), n)
+        d.save(str(tmp_path / f"{n}.pdf"))
+        paths.append(str(tmp_path / f"{n}.pdf"))
+    win = MainWindow()
+
+    class FakeTray:
+        def showMessage(self, *a):
+            pass
+
+        def hide(self):
+            pass
+    win.tray = FakeTray()
+    win.settings.setValue("keep_in_tray", True)
+    win.show()
+    win.open_file(paths[0])
+    win.open_file(paths[1])
+    win.close()
+    assert not win.isVisible() and win.tabs.count() == 0
+    win.open_file(paths[2])
+    assert [win.tabs.tabText(i) for i in range(win.tabs.count())] == ["tre.pdf"]
+    win.tab().document.modified = True
+    monkeypatch.setattr(QMessageBox, "question", staticmethod(lambda *a, **k: QMessageBox.Cancel))
+    win.close()
+    assert win.tabs.count() == 1  # annullato: il documento modificato resta aperto
+    win.tab().document.modified = False
+    win._really_quit = True
+    win.deleteLater()

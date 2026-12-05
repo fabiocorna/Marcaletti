@@ -1026,9 +1026,29 @@ class MainWindow(QMainWindow):
         w.deleteLater()
         self._update_ui()
 
+    def close_all_tabs(self) -> bool:
+        """Chiude tutti i documenti (chiedendo se salvare quelli modificati).
+        Ritorna False se l'utente annulla."""
+        for i in range(self.tabs.count()):
+            w = self.tabs.widget(i)
+            if isinstance(w, DocumentTab) and not self._confirm_close(w):
+                return False
+        while self.tabs.count():
+            w = self.tabs.widget(0)
+            self.tabs.removeTab(0)
+            if isinstance(w, DocumentTab):
+                w.document.close()
+                w.deleteLater()
+        self._update_ui()
+        return True
+
     def closeEvent(self, event) -> None:
         if self.tray is not None and not self._really_quit and self._keep_in_tray():
-            # Resta attivo nell'area di notifica per ricevere le stampe
+            # Resta attivo nell'area di notifica per ricevere le stampe, ma senza documenti:
+            # il prossimo PDF aperto non deve ritrovarsi accanto quelli di prima
+            if not self.close_all_tabs():
+                event.ignore()
+                return
             self.settings.setValue("geometry", self.saveGeometry())
             self.settings.setValue("window_state", self.saveState())
             self.hide()

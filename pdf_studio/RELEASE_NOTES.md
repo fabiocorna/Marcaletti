@@ -1,12 +1,15 @@
-## CRN PDF Studio 1.7.1
+## CRN PDF Studio 1.7.2
 
 Lettore ed editor PDF per Windows.
 
 ### Download
-- **CRNPDFStudio-Setup-1.7.1.exe** — installer (consigliato): menu Start, icona sul desktop, associazione facoltativa di `.pdf` e `.p7m`.
-- **CRNPDFStudio-portabile-1.7.1.zip** — versione da scompattare e avviare con `CRNPDFStudio.exe`, senza installazione.
+- **CRNPDFStudio-Setup-1.7.2.exe** — installer (consigliato): menu Start, icona sul desktop, associazione facoltativa di `.pdf` e `.p7m`.
+- **CRNPDFStudio-portabile-1.7.2.zip** — versione da scompattare e avviare con `CRNPDFStudio.exe`, senza installazione.
 
 Al primo avvio Windows può mostrare «Windows ha protetto il PC» (programma senza firma digitale): *Ulteriori informazioni → Esegui comunque*.
+
+### Correzioni della 1.7.2
+- Chiudendo la finestra si chiudono anche i documenti aperti (con la richiesta di salvare quelli modificati): aprendo poi un altro PDF non ricompaiono quelli precedenti. Il programma resta comunque attivo vicino all'orologio per ricevere le stampe della stampante «CRN PDF».
 
 ### Novità della 1.7.1
 - **I file firmati (.p7m) hanno un'icona propria** in Esplora risorse: documento con fascia blu «P7M» e sigillo verde con segno di spunta, diverso dal PDF normale (fascia rossa «PDF»). La stessa icona compare nelle schede e tra i file recenti del programma.
